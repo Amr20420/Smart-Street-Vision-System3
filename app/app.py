@@ -509,10 +509,6 @@ elif input_type == "Live Camera Detection":
     )
 
     # Reset statistics only when the user requests it
-    if st.button("🔄 Reset Live Tracking Statistics"):
-
-        with LIVE_INFERENCE_LOCK:
-            LIVE_TRACKED_OBJECTS.clear()
 
     webrtc_ctx = webrtc_streamer(
         key="smart_street_live_camera",
