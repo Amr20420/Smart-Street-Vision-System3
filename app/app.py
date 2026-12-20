@@ -101,6 +101,7 @@ st.markdown("""
 
 CONFIDENCE = 0.20
 IOU_THRESHOLD = 0.45
+
 IMAGE_SIZE = 640
 LIVE_IMAGE_SIZE = 416
 
@@ -150,7 +151,32 @@ LIVE_TRACKED_OBJECTS = set()
 
 
 # ==========================================
-# 7. Live Camera Callback
+# 7. WebRTC STUN Configuration
+# ==========================================
+
+RTC_CONFIGURATION = {
+    "iceServers": [
+        {
+            "urls": [
+                "stun:stun.l.google.com:19302"
+            ]
+        },
+        {
+            "urls": [
+                "stun:stun1.l.google.com:19302"
+            ]
+        },
+        {
+            "urls": [
+                "stun:stun.cloudflare.com:3478"
+            ]
+        }
+    ]
+}
+
+
+# ==========================================
+# 8. Live Camera Callback
 # ==========================================
 
 def live_video_frame_callback(frame):
@@ -209,7 +235,7 @@ def live_video_frame_callback(frame):
 
 
 # ==========================================
-# 8. Helper Functions
+# 9. Helper Functions
 # ==========================================
 
 def get_detection_data(result):
@@ -298,7 +324,7 @@ def display_distribution(counts, column_name="Count"):
 
 
 # ==========================================
-# 9. Main Header
+# 10. Main Header
 # ==========================================
 
 st.markdown(
@@ -317,7 +343,7 @@ st.divider()
 
 
 # ==========================================
-# 10. Supported Model Classes
+# 11. Supported Model Classes
 # ==========================================
 
 with st.expander("View Supported Detection Classes"):
@@ -327,7 +353,7 @@ with st.expander("View Supported Detection Classes"):
 
 
 # ==========================================
-# 11. Input Selection
+# 12. Input Selection
 # ==========================================
 
 input_type = st.radio(
@@ -343,7 +369,7 @@ input_type = st.radio(
 
 
 # ==========================================
-# 12. Image Detection & Camera Capture
+# 13. Image Detection & Camera Capture
 # ==========================================
 
 if input_type in ["Image Detection", "Camera Capture"]:
@@ -470,7 +496,7 @@ if input_type in ["Image Detection", "Camera Capture"]:
 
 
 # ==========================================
-# 13. Live Camera Detection
+# 14. Live Camera Detection
 # ==========================================
 
 elif input_type == "Live Camera Detection":
@@ -479,9 +505,14 @@ elif input_type == "Live Camera Detection":
 
     st.info(
         "Press START to activate your camera. "
+        "Allow camera permission in your browser."
     )
 
-    LIVE_TRACKED_OBJECTS.clear()
+    # Reset statistics only when the user requests it
+    if st.button("🔄 Reset Live Tracking Statistics"):
+
+        with LIVE_INFERENCE_LOCK:
+            LIVE_TRACKED_OBJECTS.clear()
 
     webrtc_ctx = webrtc_streamer(
         key="smart_street_live_camera",
@@ -491,19 +522,15 @@ elif input_type == "Live Camera Detection":
         video_frame_callback=live_video_frame_callback,
 
         media_stream_constraints={
-            "video": True,
+            "video": {
+                "width": {"ideal": 640},
+                "height": {"ideal": 480},
+                "frameRate": {"ideal": 15, "max": 20}
+            },
             "audio": False
         },
 
-        rtc_configuration={
-            "iceServers": [
-                {
-                    "urls": [
-                        "stun:stun.l.google.com:19302"
-                    ]
-                }
-            ]
-        },
+        rtc_configuration=RTC_CONFIGURATION,
 
         async_processing=True
     )
@@ -516,7 +543,7 @@ elif input_type == "Live Camera Detection":
 
         st.caption(
             "Tracking analytics are collected while the camera is active. "
-            "The IDs may change if an object disappears or is re-identified."
+            "IDs may change if an object disappears or is re-identified."
         )
 
     else:
@@ -525,14 +552,19 @@ elif input_type == "Live Camera Detection":
             "Camera is stopped. Press START to begin live detection."
         )
 
+    # Thread-safe statistics snapshot
+    with LIVE_INFERENCE_LOCK:
+
+        tracked_snapshot = set(LIVE_TRACKED_OBJECTS)
+
     live_counts = Counter(
         class_name
-        for class_name, track_id in LIVE_TRACKED_OBJECTS
+        for class_name, track_id in tracked_snapshot
     )
 
     st.metric(
         "Unique Tracked IDs",
-        len(LIVE_TRACKED_OBJECTS)
+        len(tracked_snapshot)
     )
 
     if live_counts:
@@ -546,7 +578,7 @@ elif input_type == "Live Camera Detection":
 
 
 # ==========================================
-# 14. Video Detection & Tracking
+# 15. Video Detection & Tracking
 # ==========================================
 
 elif input_type == "Video Detection":
@@ -796,7 +828,7 @@ elif input_type == "Video Detection":
 
 
 # ==========================================
-# 15. Footer
+# 16. Footer
 # ==========================================
 
 st.divider()
