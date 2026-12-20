@@ -3,17 +3,14 @@ from pathlib import Path
 from collections import Counter
 from tempfile import TemporaryDirectory
 from io import BytesIO
-import threading
 
 import streamlit as st
 import pandas as pd
 import numpy as np
 import cv2
-import av
 
 from PIL import Image
 from ultralytics import YOLO
-from streamlit_webrtc import webrtc_streamer, WebRtcMode
 
 
 # ==========================================
@@ -103,7 +100,6 @@ CONFIDENCE = 0.20
 IOU_THRESHOLD = 0.45
 
 IMAGE_SIZE = 640
-LIVE_IMAGE_SIZE = 416
 
 MAX_DETECTIONS = 300
 DEVICE = "cpu"
@@ -134,108 +130,17 @@ def load_model():
 
 
 try:
+
     model = load_model()
 
 except Exception as error:
+
     st.error(f"Unable to load model: {error}")
     st.stop()
 
 
 # ==========================================
-# 6. Live Camera Tracking State
-# ==========================================
-
-LIVE_INFERENCE_LOCK = threading.Lock()
-
-LIVE_TRACKED_OBJECTS = set()
-
-
-# ==========================================
-# 7. WebRTC STUN Configuration
-# ==========================================
-
-RTC_CONFIGURATION = {
-    "iceServers": [
-        {
-            "urls": [
-                "stun:stun.l.google.com:19302"
-            ]
-        },
-        {
-            "urls": [
-                "stun:stun1.l.google.com:19302"
-            ]
-        },
-        {
-            "urls": [
-                "stun:stun.cloudflare.com:3478"
-            ]
-        }
-    ]
-}
-
-
-# ==========================================
-# 8. Live Camera Callback
-# ==========================================
-
-def live_video_frame_callback(frame):
-
-    image = frame.to_ndarray(format="bgr24")
-
-    with LIVE_INFERENCE_LOCK:
-
-        result = model.track(
-            source=image,
-            persist=True,
-            tracker="bytetrack.yaml",
-            conf=CONFIDENCE,
-            iou=IOU_THRESHOLD,
-            imgsz=LIVE_IMAGE_SIZE,
-            max_det=MAX_DETECTIONS,
-            device=DEVICE,
-            verbose=False
-        )[0]
-
-        boxes = result.boxes
-
-        if boxes is not None and len(boxes) > 0:
-
-            if boxes.id is not None:
-
-                class_ids = (
-                    boxes.cls.cpu()
-                    .numpy()
-                    .astype(int)
-                )
-
-                track_ids = (
-                    boxes.id.cpu()
-                    .numpy()
-                    .astype(int)
-                )
-
-                for class_id, track_id in zip(
-                    class_ids,
-                    track_ids
-                ):
-
-                    class_name = model.names[int(class_id)]
-
-                    LIVE_TRACKED_OBJECTS.add(
-                        (class_name, int(track_id))
-                    )
-
-        annotated_frame = result.plot()
-
-    return av.VideoFrame.from_ndarray(
-        annotated_frame,
-        format="bgr24"
-    )
-
-
-# ==========================================
-# 9. Helper Functions
+# 6. Helper Functions
 # ==========================================
 
 def get_detection_data(result):
@@ -262,9 +167,11 @@ def get_detection_data(result):
     ):
 
         detection_data.append({
+
             "ID": index,
             "Object": name,
             "Confidence": f"{score:.2%}"
+
         })
 
     avg_confidence = float(np.mean(scores))
@@ -277,6 +184,7 @@ def display_metrics(total, classes, confidence):
     c1, c2, c3 = st.columns(3)
 
     with c1:
+
         st.markdown(f"""
         <div class="metric-card">
             <div class="metric-value">{total}</div>
@@ -285,6 +193,7 @@ def display_metrics(total, classes, confidence):
         """, unsafe_allow_html=True)
 
     with c2:
+
         st.markdown(f"""
         <div class="metric-card">
             <div class="metric-value">{classes}</div>
@@ -293,6 +202,7 @@ def display_metrics(total, classes, confidence):
         """, unsafe_allow_html=True)
 
     with c3:
+
         st.markdown(f"""
         <div class="metric-card">
             <div class="metric-value">{confidence:.1%}</div>
@@ -304,6 +214,7 @@ def display_metrics(total, classes, confidence):
 def display_distribution(counts, column_name="Count"):
 
     if not counts:
+
         st.warning("No objects detected.")
         return
 
@@ -324,7 +235,7 @@ def display_distribution(counts, column_name="Count"):
 
 
 # ==========================================
-# 10. Main Header
+# 7. Main Header
 # ==========================================
 
 st.markdown(
@@ -343,55 +254,41 @@ st.divider()
 
 
 # ==========================================
-# 11. Supported Model Classes
+# 8. Supported Model Classes
 # ==========================================
 
 with st.expander("View Supported Detection Classes"):
 
     for class_id, class_name in model.names.items():
+
         st.write(f"{class_id} - {class_name}")
 
 
 # ==========================================
-# 12. Input Selection
+# 9. Input Selection
 # ==========================================
 
 input_type = st.radio(
     "Select Input Type",
     [
         "Image Detection",
-        "Video Detection",
-        "Camera Capture",
-        "Live Camera Detection"
+        "Video Detection"
     ],
     horizontal=True
 )
 
 
 # ==========================================
-# 13. Image Detection & Camera Capture
+# 10. Image Detection
 # ==========================================
 
-if input_type in ["Image Detection", "Camera Capture"]:
+if input_type == "Image Detection":
 
-    uploaded_image = None
-
-    if input_type == "Image Detection":
-
-        uploaded_image = st.file_uploader(
-            "Upload Street Image",
-            type=["jpg", "jpeg", "png"],
-            key="image_uploader"
-        )
-
-    else:
-
-        st.markdown("## 📸 Capture Image")
-
-        uploaded_image = st.camera_input(
-            "Take a picture using your camera",
-            key="street_camera"
-        )
+    uploaded_image = st.file_uploader(
+        "Upload Street Image",
+        type=["jpg", "jpeg", "png"],
+        key="image_uploader"
+    )
 
     if uploaded_image is not None:
 
@@ -496,89 +393,7 @@ if input_type in ["Image Detection", "Camera Capture"]:
 
 
 # ==========================================
-# 14. Live Camera Detection
-# ==========================================
-
-elif input_type == "Live Camera Detection":
-
-    st.markdown("## 🔴 Live Camera Detection")
-
-    st.info(
-        "Press START to activate your camera. "
-        "Allow camera permission in your browser."
-    )
-
-    # Reset statistics only when the user requests it
-    if st.button("🔄 Reset Live Tracking Statistics"):
-
-        with LIVE_INFERENCE_LOCK:
-            LIVE_TRACKED_OBJECTS.clear()
-
-    webrtc_ctx = webrtc_streamer(
-        key="smart_street_live_camera",
-
-        mode=WebRtcMode.SENDRECV,
-
-        video_frame_callback=live_video_frame_callback,
-
-        media_stream_constraints={
-            "video": {
-                "width": {"ideal": 640},
-                "height": {"ideal": 480},
-                "frameRate": {"ideal": 15, "max": 20}
-            },
-            "audio": False
-        },
-
-        rtc_configuration=RTC_CONFIGURATION,
-
-        async_processing=True
-    )
-
-    st.markdown("### 📊 Live Tracking Analytics")
-
-    if webrtc_ctx.state.playing:
-
-        st.success("Live camera is running!")
-
-        st.caption(
-            "Tracking analytics are collected while the camera is active. "
-            "IDs may change if an object disappears or is re-identified."
-        )
-
-    else:
-
-        st.warning(
-            "Camera is stopped. Press START to begin live detection."
-        )
-
-    # Thread-safe statistics snapshot
-    with LIVE_INFERENCE_LOCK:
-
-        tracked_snapshot = set(LIVE_TRACKED_OBJECTS)
-
-    live_counts = Counter(
-        class_name
-        for class_name, track_id in tracked_snapshot
-    )
-
-    st.metric(
-        "Unique Tracked IDs",
-        len(tracked_snapshot)
-    )
-
-    if live_counts:
-
-        st.markdown("### Detected Object Distribution")
-
-        display_distribution(
-            live_counts,
-            column_name="Tracked IDs"
-        )
-
-
-# ==========================================
-# 15. Video Detection & Tracking
+# 11. Video Detection & Tracking
 # ==========================================
 
 elif input_type == "Video Detection":
@@ -602,8 +417,10 @@ elif input_type == "Video Detection":
         if st.button("🚀 Detect & Track Video Objects"):
 
             video_bytes = None
+
             processed_frames = 0
             frame_detection_count = 0
+
             tracked_objects = set()
 
             with st.spinner(
@@ -638,7 +455,9 @@ elif input_type == "Video Detection":
                                 "Unable to open the uploaded video."
                             )
 
-                        fps = cap.get(cv2.CAP_PROP_FPS)
+                        fps = cap.get(
+                            cv2.CAP_PROP_FPS
+                        )
 
                         cap.release()
 
@@ -828,7 +647,7 @@ elif input_type == "Video Detection":
 
 
 # ==========================================
-# 16. Footer
+# 12. Footer
 # ==========================================
 
 st.divider()
